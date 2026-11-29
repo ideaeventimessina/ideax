@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#9fb6d4">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icona-180.png">
+<link rel="icon" href="/ideax.svg" type="image/svg+xml">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="IDEAX">
 <title>IDEAX</title>
 <style>
   * { box-sizing: border-box; }
@@ -183,6 +190,38 @@
 </main>
 
 <script>
+// --- Accesso da remoto (telefono via tunnel Cloudflare) ---
+// ideax NON considera "locale" una richiesta che arriva da un tunnel (vede gli header di inoltro), quindi da fuori
+// serve una chiave API. La creo una volta in ideax → "Collega app", la incollo qui e resta salvata sul telefono.
+// Da questo PC la chiave non c'è e non serve: tutto si comporta esattamente come prima.
+(function () {
+  const vero = window.fetch.bind(window);
+  const chiave = () => { try { return localStorage.getItem('ideax_key') || ''; } catch { return ''; } };
+  window.fetch = (input, init) => {
+    init = init || {};
+    try {
+      const u = typeof input === 'string' ? input : (input && input.url) || '';
+      const k = chiave();
+      if (k && (u.startsWith('/api/') || u.startsWith('/v1/'))) {
+        const h = new Headers(init.headers || (typeof input !== 'string' && input.headers) || {});
+        if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + k);
+        init = { ...init, headers: h };
+      }
+    } catch { /* una fetch non si blocca mai per questo */ }
+    return vero(input, init);
+  };
+  // Primo avvio da remoto senza chiave: la chiedo una volta sola e ricarico. Da questo PC il 401 non arriva mai.
+  window.addEventListener('load', async () => {
+    if (chiave()) return;
+    try {
+      const r = await vero('/api/regia');
+      if (r.status === 401) {
+        const k = (window.prompt('Per usare IDEAX dal telefono, incolla la chiave creata in ideax → "Collega app":') || '').trim();
+        if (k) { try { localStorage.setItem('ideax_key', k); } catch { /* storage pieno */ } location.reload(); }
+      }
+    } catch { /* offline: riprovo al prossimo avvio */ }
+  });
+})();
 const $ = (s) => document.querySelector(s);
 const filo = $('#filo'), ingresso = $('#ingresso'), stato = $('#stato'), anteprime = $('#anteprime');
 const dust = $('.dust');
