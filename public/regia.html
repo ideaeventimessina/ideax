@@ -145,6 +145,23 @@
   @keyframes breathe { 50% { transform: scale(1.025); filter: drop-shadow(0 0 24px #fffd) drop-shadow(0 2px 14px #193d6890); } }
   @keyframes float { from { opacity: .16; transform: translateY(8px); } to { opacity: .85; transform: translate(9px,-14px); } }
   @keyframes emerge { from { opacity: 0; filter: blur(12px); transform: translateY(9px); } to { opacity: 1; filter: blur(0); transform: translateY(0); } }
+  .media img, .media video { cursor: pointer; }
+  /* visore a schermo intero: un tap su foto/video la apre grande, con il tasto Scarica */
+  .vista { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #0a1a2cf2; padding: 10px; }
+  .vista .mezzo { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .vista img, .vista video { max-width: 100%; max-height: 100%; border-radius: 10px; }
+  .vista .azioni { display: flex; justify-content: center; gap: 10px; padding: 12px 0 6px; }
+  .vista a, .vista button { font: inherit; color: #142941; background: #fff; border: 0; border-radius: 12px; padding: 13px 22px; text-decoration: none; cursor: pointer; }
+  .tondo.conv { background: #c9ecd0; box-shadow: 0 0 0 2px #7fc08a; }
+  @media (max-width: 640px) {
+    main { width: calc(100% - 20px); }
+    .scena { padding: 18svh 0 14px; }
+    .filo { max-height: max(300px, 52svh); }
+    .logo { width: clamp(170px, 44vw, 230px); }
+    .opzioni { display: none; }           /* sul telefono niente scelte voce/allegati */
+    .media img, .media video { max-height: 46vh; }
+    .risposta, .parz { font-size: 1.05rem; }
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
@@ -161,20 +178,20 @@
       <div class="anteprime" id="anteprime"></div>
       <div class="dust" aria-hidden="true"></div>
       <div class="campo">
-        <textarea id="ingresso" rows="1" placeholder="Scrivi un comando…" aria-label="Comando per IDEAX" enterkeyhint="send"></textarea>
+        <textarea id="ingresso" rows="1" placeholder="Scrivi, o tocca 🎙 e parla…" aria-label="Comando per IDEAX" enterkeyhint="send"></textarea>
+        <button class="tondo" id="mic" type="button" aria-label="Parla">🎙</button>
         <button class="tondo" id="invia" type="submit" aria-label="Invia comando">↵</button>
       </div>
       <div class="sotto">
+        <button class="tondo" id="voce" type="button" aria-label="Risposta a voce" aria-pressed="true">🔊</button>
         <details class="opzioni">
-          <summary>Voce e allegati</summary>
+          <summary>Allegati e voce</summary>
           <div>
             <button class="tondo" id="piu" type="button" aria-label="Aggiungi allegati">＋</button>
             <input type="file" id="file" accept="image/*,video/*,audio/*" multiple hidden>
-            <button class="tondo" id="mic" type="button" aria-label="Parla">🎙</button>
-            <button class="tondo" id="voce" type="button" aria-label="Risposta a voce" aria-pressed="true">🔊</button>
             <select id="voci" aria-label="Scegli la voce"></select>
             <select id="tono-voce" aria-label="Tono della risposta">
-              <option value="naturale">Naturale</option><option value="calma">Calmo</option>
+              <option value="calma" selected>Calmo</option><option value="naturale">Naturale</option>
               <option value="vivace">Vivace</option><option value="narrativa">Narrativo</option>
             </select>
           </div>
@@ -349,26 +366,62 @@ async function caricaVoci(){
   } catch { $('#voci').innerHTML='<option value="if_sara">Sara (donna)</option>'; voceId='if_sara'; }
 }
 caricaVoci();
+// preriscaldo la voce: il modello si carica in anticipo, così la prima risposta parte prima (meno attesa)
+if(vocePub) fetch('/v1/audio/kokoro/prepara',{method:'POST'}).catch(()=>{});
 
-$('#mic').onclick=async()=>{
+// --- Microfono CONVERSAZIONALE: tocchi UNA volta, parli, si ferma da solo nel silenzio, ti risponde a voce e
+//     torna ad ascoltare. Tocchi di nuovo per uscire. Niente start/stop a ogni frase.
+let modoConv=false;
+function vesteMic(){ const b=$('#mic'); b.classList.toggle('conv',modoConv); b.classList.toggle('rec',!!registra); b.setAttribute('aria-pressed',String(modoConv)); }
+function esciConversazione(msg){ modoConv=false; try{ registra?.stop(); }catch{} vesteMic(); if(msg!=null) stato.textContent=msg; }
+$('#mic').onclick=()=>{
   sbloccaAudio();
-  if(registra){ registra.stop(); return; }
-  try {
-    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    const mr=new MediaRecorder(stream); const pezzi=[];
-    mr.ondataavailable=(ev)=>pezzi.push(ev.data);
-    mr.onstop=async()=>{
-      stream.getTracks().forEach(t=>t.stop()); $('#mic').classList.remove('rec'); registra=null; stato.textContent='Ti ascolto…';
-      const blob=new Blob(pezzi,{type:'audio/webm'});
-      const dataUrl=await new Promise((ok)=>{ const r=new FileReader(); r.onload=()=>ok(r.result); r.readAsDataURL(blob); });
-      try { const r=await fetch('/v1/trascrivi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:dataUrl,lingua:'it'})});
-        const d=await r.json(); stato.textContent='';
-        if(d.testo){ ingresso.value=d.testo.trim(); invia(); } else stato.textContent='Non ho capito, riprova.';
-      } catch { stato.textContent='Trascrizione non disponibile.'; }
-    };
-    registra=mr; mr.start(); $('#mic').classList.add('rec'); stato.textContent='Parla… (tocca di nuovo per fermare)';
-  } catch { stato.textContent='Microfono non disponibile.'; }
+  if(modoConv){ esciConversazione(''); return; }
+  modoConv=true;
+  if(!vocePub){ vocePub=true; $('#voce').classList.remove('muto'); $('#voce').setAttribute('aria-pressed','true'); try{localStorage.setItem('ideax_voce','on');}catch{} }
+  vesteMic();
+  ascolta();
 };
+async function ascolta(){
+  if(!modoConv || registra || occupato) return;
+  let stream;
+  try { stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch { esciConversazione('Microfono non disponibile.'); return; }
+  let mr;
+  try { mr=new MediaRecorder(stream); }
+  catch { stream.getTracks().forEach(t=>t.stop()); esciConversazione('Registrazione non disponibile.'); return; }
+  const pezzi=[]; mr.ondataavailable=(e)=>{ if(e.data && e.data.size) pezzi.push(e.data); };
+  // Si ferma da solo: ascolto il volume e quando smetti di parlare (silenzio) chiudo.
+  let ac, vigila, timer, parlato=false, zitto=0, giri=0;
+  try {
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    const src=ac.createMediaStreamSource(stream), an=ac.createAnalyser(); an.fftSize=1024; src.connect(an);
+    const buf=new Float32Array(an.fftSize);
+    vigila=setInterval(()=>{
+      an.getFloatTimeDomainData(buf);
+      let s=0; for(let i=0;i<buf.length;i++) s+=buf[i]*buf[i];
+      const vol=Math.sqrt(s/buf.length); giri++;
+      if(vol>0.025){ parlato=true; zitto=0; } else if(parlato){ zitto++; }
+      if((parlato && zitto>=9) || giri>=170){ try{mr.stop();}catch{} }   // ~0,9s di silenzio dopo che hai parlato, o 17s max
+      else if(!parlato && giri>=80){ try{mr.stop();}catch{} }            // ~8s e non hai detto niente
+    },100);
+  } catch { timer=setTimeout(()=>{ try{mr.stop();}catch{} },12000); }
+  mr.onstop=async()=>{
+    clearInterval(vigila); clearTimeout(timer); try{ ac?.close(); }catch{}
+    stream.getTracks().forEach(t=>t.stop()); registra=null; vesteMic();
+    if(!parlato){ if(modoConv) setTimeout(ascolta,250); else stato.textContent=''; return; }
+    stato.textContent='Ti ascolto…';
+    const blob=new Blob(pezzi,{type:(mr.mimeType||'audio/webm')});
+    const dataUrl=await new Promise((ok)=>{ const r=new FileReader(); r.onload=()=>ok(r.result); r.readAsDataURL(blob); });
+    try {
+      const r=await fetch('/v1/trascrivi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audio:dataUrl,lingua:'it'})});
+      const d=await r.json(); stato.textContent='';
+      if(d.testo && d.testo.trim()){ ingresso.value=d.testo.trim(); invia(); }
+      else if(modoConv){ setTimeout(ascolta,250); }   // non ho capito: riascolto
+    } catch { if(modoConv) setTimeout(ascolta,500); else stato.textContent='Trascrizione non disponibile.'; }
+  };
+  registra=mr; vesteMic(); mr.start(); stato.textContent='Parla pure…';
+}
 
 function fermaVoce(){
   lettura?.abort();
@@ -429,7 +482,28 @@ async function parla(testo){
     if(!signal.aborted) stato.textContent=error.name==='NotAllowedError'?'Tocca lo schermo per la voce.':'Voce non disponibile ora.';
   } finally {
     if(lettura===controller) lettura=null;
+    // in conversazione, finita la voce torno ad ascoltare (non prima, o sentirei me stesso che parlo)
+    if(modoConv && !registra && !occupato) setTimeout(()=>{ if(modoConv && !registra && !occupato) ascolta(); }, 350);
   }
+}
+
+// visore a schermo intero: un tap su un'immagine o un video la apre grande, con il tasto per scaricarla
+function apriVista(href, tag){
+  const vista = document.createElement('div'); vista.className = 'vista';
+  const mezzo = document.createElement('div'); mezzo.className = 'mezzo';
+  const m = document.createElement(tag === 'video' ? 'video' : 'img');
+  m.src = href;
+  if(tag === 'video'){ m.controls = true; m.playsInline = true; m.autoplay = true; }
+  mezzo.append(m);
+  const azioni = document.createElement('div'); azioni.className = 'azioni';
+  const scarica = document.createElement('a'); scarica.href = href; scarica.download = ''; scarica.textContent = '⬇ Scarica';
+  const chiudi = document.createElement('button'); chiudi.type = 'button'; chiudi.textContent = 'Chiudi';
+  chiudi.onclick = () => vista.remove();
+  azioni.append(scarica, chiudi);
+  vista.append(mezzo, azioni);
+  vista.addEventListener('click', (e) => { if(e.target === vista || e.target === mezzo) vista.remove(); });
+  document.addEventListener('keydown', function esc(e){ if(e.key === 'Escape'){ vista.remove(); document.removeEventListener('keydown', esc); } });
+  document.body.append(vista);
 }
 
 // i media creati arrivano come "jobs": si seguono e si mostrano
@@ -449,8 +523,9 @@ function mostraRisultati(box, risultati){
     } else {
       elemento.src = url.href;
       if(tag === 'img') elemento.alt = risultato.role === 'cover' ? 'Copertina' : 'Risultato generato';
-      else elemento.controls = true;
-      if(tag === 'video') elemento.playsInline = true;
+      else { elemento.muted = true; elemento.playsInline = true; elemento.preload = 'metadata'; }
+      elemento.title = 'Tocca per aprire e scaricare';
+      elemento.addEventListener('click', () => apriVista(url.href, tag));
     }
     box.append(elemento);
   }
