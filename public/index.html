@@ -694,6 +694,13 @@
     <section class="page" id="page-collega">
       <header class="page-head"><div><h1>Collega app</h1><p>Scrivi l'indirizzo della tua app e premi Crea ponte. Al resto pensa ideax.</p></div></header>
 
+      <div class="card" id="phone-card">
+        <h2>📱 Usa IDEAX sul telefono</h2>
+        <p class="muted">Crea una chiave e mostra un QR: inquadralo con la fotocamera del telefono e la Regia si apre già collegata — niente da copiare o digitare. Da fuori si apre solo la Regia, non la console.</p>
+        <div class="row"><button class="btn primary" id="phone-qr-btn" type="button">Crea QR per il telefono</button><span class="error-text small" id="phone-qr-err"></span></div>
+        <div id="phone-qr" hidden></div>
+      </div>
+
       <div class="card bridge-card">
         <form id="bridge-form" class="bridge-form">
           <input name="url" class="grow mono" required autocomplete="off" placeholder="indirizzo dell'app, es. idealab.replit.app">
@@ -734,13 +741,6 @@
           <p class="muted" id="base-help">Dalle app su questo PC non serve la chiave. Per altri computer e server attiva l'accesso dalla rete nelle impostazioni e usa una chiave API.</p></div>
         <button class="btn" data-copy-text="">Copia indirizzo</button>
         <a class="btn" href="/v1/openapi.json" target="_blank" rel="noopener">Specifica OpenAPI ↗</a>
-      </div>
-
-      <div class="card" id="phone-card">
-        <h2>📱 Usa IDEAX sul telefono</h2>
-        <p class="muted">Crea una chiave e mostra un QR: inquadralo con la fotocamera del telefono e la Regia si apre già collegata. Niente da copiare o digitare. Da fuori si apre solo la Regia, non la console.</p>
-        <div class="row"><button class="btn primary" id="phone-qr-btn" type="button">Crea QR per il telefono</button><span class="error-text small" id="phone-qr-err"></span></div>
-        <div id="phone-qr" hidden></div>
       </div>
 
       <div class="card" id="systems-card">

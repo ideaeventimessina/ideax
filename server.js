@@ -167,7 +167,12 @@ function serveFile(res, root, rel) {
   if (!full.startsWith(root) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
     res.writeHead(404); res.end('Non trovato'); return;
   }
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(full).toLowerCase()] || 'application/octet-stream' });
+  const ext = path.extname(full).toLowerCase();
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+  // Pagine e script non vanno in cache: dopo un aggiornamento il browser deve vedere SUBITO la versione nuova,
+  // senza doverci pensare noi (è costato tempo: una pagina vecchia che sembra un bug).
+  if (['.html', '.js', '.mjs', '.css', '.webmanifest'].includes(ext)) headers['Cache-Control'] = 'no-cache, must-revalidate';
+  res.writeHead(200, headers);
   fs.createReadStream(full).pipe(res);
 }
 
