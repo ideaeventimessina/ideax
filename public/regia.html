@@ -196,28 +196,39 @@
 // Da questo PC la chiave non c'è e non serve: tutto si comporta esattamente come prima.
 (function () {
   const vero = window.fetch.bind(window);
-  const chiave = () => { try { return localStorage.getItem('ideax_key') || ''; } catch { return ''; } };
+  const leggi = () => { try { return localStorage.getItem('ideax_key') || ''; } catch { return ''; } };
+  // Il cookie serve ai tag <img>/<video> dei media generati, che non possono mandare l'header Authorization.
+  const cookie = (k) => { try { document.cookie = 'ideax_key=' + (k ? encodeURIComponent(k) + ';path=/;max-age=31536000;SameSite=Lax' : ';path=/;max-age=0;SameSite=Lax'); } catch { /* cookie vietati */ } };
+  const salva = (k) => { try { localStorage.setItem('ideax_key', k); } catch { /* storage pieno */ } cookie(k); };
+  const dimentica = () => { try { localStorage.removeItem('ideax_key'); } catch { /* ignora */ } cookie(''); };
+  if (leggi()) cookie(leggi());
+  let ricaricando = false;
   window.fetch = (input, init) => {
     init = init || {};
+    const u = typeof input === 'string' ? input : (input && input.url) || '';
+    const nostra = u.startsWith('/api/') || u.startsWith('/v1/');
+    const k = leggi();
     try {
-      const u = typeof input === 'string' ? input : (input && input.url) || '';
-      const k = chiave();
-      if (k && (u.startsWith('/api/') || u.startsWith('/v1/'))) {
+      if (k && nostra) {
         const h = new Headers(init.headers || (typeof input !== 'string' && input.headers) || {});
         if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + k);
         init = { ...init, headers: h };
       }
     } catch { /* una fetch non si blocca mai per questo */ }
-    return vero(input, init);
+    return vero(input, init).then((r) => {
+      // Chiave sbagliata o revocata: la dimentico e la richiedo (una volta, niente giri infiniti).
+      if (r.status === 401 && k && nostra && !ricaricando) { ricaricando = true; dimentica(); location.reload(); }
+      return r;
+    });
   };
-  // Primo avvio da remoto senza chiave: la chiedo una volta sola e ricarico. Da questo PC il 401 non arriva mai.
+  // Primo avvio da fuori senza chiave: la chiedo una volta sola e ricarico. Da questo PC il 401 non arriva mai.
   window.addEventListener('load', async () => {
-    if (chiave()) return;
+    if (leggi()) return;
     try {
       const r = await vero('/api/regia');
       if (r.status === 401) {
-        const k = (window.prompt('Per usare IDEAX dal telefono, incolla la chiave creata in ideax → "Collega app":') || '').trim();
-        if (k) { try { localStorage.setItem('ideax_key', k); } catch { /* storage pieno */ } location.reload(); }
+        const k = (window.prompt('Per usare IDEAX da fuori, incolla la chiave creata in ideax → "Collega app":') || '').trim();
+        if (k) { salva(k); location.reload(); }
       }
     } catch { /* offline: riprovo al prossimo avvio */ }
   });

@@ -808,6 +808,35 @@ const server = http.createServer(async (req, res) => {
   }
   const ctx = { client: client?.name || (p.startsWith('/v1/') ? 'App su questo PC' : 'ideax'), origin };
 
+  // --- Da remoto: SOLO la Regia ---
+  // Dal PC (locale, loopback) si apre tutto. Da fuori (tunnel) anche con la chiave si raggiunge SOLO la Regia e
+  // ciò che le serve davvero: la console (Studio, Cervello, Modelli, caricamento modelli, impostazioni…) resta
+  // sulla macchina. Allowlist esplicita: nega per difetto, così una rotta nuova non diventa un buco per sbaglio.
+  if (!locale) {
+    const REGIA_API = ['/api/regia', '/api/autopotenzia', '/api/chats', '/api/anteprime-web',
+      '/api/operatore/giochi', '/api/posta-interna', '/v1/chats', '/v1/jobs', '/v1/trascrivi', '/v1/audio'];
+    const permessoRemoto =
+      // la pagina della Regia e i suoi asset statici (mai un'altra pagina .html)
+      (req.method === 'GET' && (
+        p === '/regia.html' ||
+        p.startsWith('/outputs/') ||                                   // immagini/video generati, mostrati nella Regia
+        (/\.(css|js|mjs|svg|png|jpe?g|webp|gif|ico|webmanifest|woff2?|map)$/i.test(p) && !/\.html$/i.test(p))
+      )) ||
+      // gli endpoint che la Regia usa davvero
+      REGIA_API.some((a) => p === a || p.startsWith(a + '/')) ||
+      // il ponte delle app ha la sua autenticazione separata
+      p.startsWith('/api/ponte/') ||
+      // salute pubblica
+      p === '/v1/health' || p === '/v1/openapi.json';
+    if (!permessoRemoto) {
+      if (req.method === 'GET' && String(req.headers.accept || '').includes('text/html')) {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end('<!doctype html><html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IDEAX</title><body style="margin:0;font-family:system-ui,sans-serif;background:#829bbd;color:#142941;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center;padding:24px"><div><h2 style="margin:.2em 0">Da fuori si apre solo la Regia</h2><p style="opacity:.85">Il resto di IDEAX (Studio, Cervello, Modelli…) è raggiungibile solo dal computer dello studio.</p><p><a href="/regia.html" style="color:#142941;font-weight:600">→ Vai alla Regia</a></p></div></body></html>');
+      }
+      return send(res, 403, { error: 'Da remoto è accessibile solo la Regia.' });
+    }
+  }
+
   try {
 
     if (p.startsWith('/api/file-locali/')) {
