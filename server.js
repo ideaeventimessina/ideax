@@ -83,6 +83,9 @@ let lastPing = 0;
 const startup = store.getSettings();
 const PORT = Number(process.env.PORT) || 7800;
 const HOST = process.env.HOST || (startup.network.lan ? '0.0.0.0' : '127.0.0.1');
+// L'indirizzo pubblico con cui si apre IDEAX da fuori (es. app.ideax.club): lo impariamo dalle richieste che
+// arrivano dal tunnel, così "Usa sul telefono" costruisce il link del QR da solo, senza chiederlo.
+let hostPubblico = '';
 // Token unico delle versioni precedenti: resta valido accanto alle chiavi API
 const LEGACY_TOKEN = process.env.IDEAX_TOKEN || (startup.network.lan ? startup.network.token : '');
 const MAX_JSON = 300 * 1024 * 1024;
@@ -790,6 +793,8 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   // "Da questo PC" = loopback, senza inoltri (tunnel/proxy) e senza Origin di altri siti
   const locale = richiestaLocale(req, PORT, origini);
+  // Impara l'indirizzo pubblico dal tunnel (richiesta non locale con un Host vero, non localhost).
+  if (!locale && req.headers.host && !/^(localhost|127\.|\[?::1)/i.test(req.headers.host)) hostPubblico = req.headers.host;
 
   // Autenticazione: da questo PC non serve (solo se è davvero locale: lib/locale.js); dagli altri dispositivi,
   // dai tunnel e dalle pagine di altri siti serve una chiave API.
@@ -1674,6 +1679,20 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/keys' && req.method === 'GET') return send(res, 200, apikeys.listKeys());
     if (p === '/api/keys' && req.method === 'POST') return send(res, 200, apikeys.createKey((await readJson(req)).name));
+    // "Usa sul telefono": crea una chiave, VERIFICA che sia davvero salvata (niente chiave fantasma) e restituisce
+    // il link col QR. Solo da questo PC: da fuori non si possono creare chiavi.
+    if (p === '/api/telefono/link' && req.method === 'POST') {
+      if (!locale) return send(res, 403, { error: 'Apri questa pagina dal computer dello studio (localhost:7800).' });
+      const nome = String((await readJson(req).catch(() => ({}))).nome || 'Telefono').trim().slice(0, 60) || 'Telefono';
+      let creata;
+      try { creata = apikeys.createKey(nome); }
+      catch (e) { return send(res, 500, { error: `Non sono riuscito a creare la chiave: ${e.message}` }); }
+      if (!apikeys.listKeys().some((k) => k.id === creata.id)) {
+        return send(res, 500, { error: `La chiave non è stata salvata nei dati di ideax (${store.DATA_DIR}). Controlla che quella cartella sia scrivibile.` });
+      }
+      const link = hostPubblico ? `https://${hostPubblico}/regia.html#k=${encodeURIComponent(creata.key)}` : '';
+      return send(res, 200, { key: creata.key, name: creata.name, host: hostPubblico, link });
+    }
     if (p.startsWith('/api/keys/') && req.method === 'DELETE') {
       apikeys.revokeKey(p.split('/').pop());
       return send(res, 200, { ok: true });
