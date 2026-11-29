@@ -736,6 +736,13 @@
         <a class="btn" href="/v1/openapi.json" target="_blank" rel="noopener">Specifica OpenAPI ↗</a>
       </div>
 
+      <div class="card" id="phone-card">
+        <h2>📱 Usa IDEAX sul telefono</h2>
+        <p class="muted">Crea una chiave e mostra un QR: inquadralo con la fotocamera del telefono e la Regia si apre già collegata. Niente da copiare o digitare. Da fuori si apre solo la Regia, non la console.</p>
+        <div class="row"><button class="btn primary" id="phone-qr-btn" type="button">Crea QR per il telefono</button><span class="error-text small" id="phone-qr-err"></span></div>
+        <div id="phone-qr" hidden></div>
+      </div>
+
       <div class="card" id="systems-card">
         <h2>Collega con una chiave che hai già</h2>
         <form id="system-form" class="stack-sm">
@@ -896,6 +903,7 @@
     </form>
   </dialog>
 
+  <script src="/qr.js"></script>
   <script src="app.js"></script>
   <link rel="stylesheet" href="/posta.css">
   <script src="/posta.js" defer></script>

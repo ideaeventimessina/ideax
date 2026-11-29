@@ -1488,6 +1488,44 @@ $('#key-form').addEventListener('submit', async (e) => {
   }
 });
 
+// ----- QR per il telefono -----
+// Crea la chiave lato server (verificata) e mostra un QR del link con la chiave nel frammento (#k=…).
+// Il telefono lo inquadra e la Regia si apre già collegata. Sta qui, in Collega app (solo dal PC), non nella Regia.
+(function () {
+  const btn = $('#phone-qr-btn');
+  if (!btn) return;
+  const box = $('#phone-qr');
+  const err = $('#phone-qr-err');
+  const qrSvg = (t) => { try { const q = qrcode(0, 'M'); q.addData(t); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { return '<p class="muted">QR non disponibile su questo browser.</p>'; } };
+  const mostra = (d) => {
+    const render = (host) => {
+      const link = host ? `https://${host}/regia.html#k=${encodeURIComponent(d.key)}` : '';
+      box.hidden = false;
+      box.innerHTML = host
+        ? `<p class="muted">Inquadra il QR con la fotocamera del telefono, poi "Aggiungi a Home".</p>
+           <div class="qr-wrap" style="width:220px;max-width:100%;margin:10px 0">${qrSvg(link)}</div>
+           <div class="mono small" style="word-break:break-all;background:#0001;padding:8px;border-radius:8px;margin:8px 0">${esc(link)}</div>
+           <button class="btn small" type="button" id="phone-copy">Copia il link</button>`
+        : `<p class="muted">Scrivi l'indirizzo con cui apri IDEAX da fuori (es. app.ideax.club), poi Crea QR.</p>
+           <div class="row"><input id="phone-host" class="mono grow" placeholder="app.ideax.club"><button class="btn small" type="button" id="phone-host-ok">Crea QR</button></div>`;
+      const svg = box.querySelector('.qr-wrap svg');
+      if (svg) { svg.style.width = '100%'; svg.style.height = 'auto'; }
+      const cp = $('#phone-copy');
+      if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(link); cp.textContent = 'Copiato ✓'; } catch { window.prompt('Copia il link:', link); } };
+      const ok = $('#phone-host-ok');
+      if (ok) ok.onclick = () => { const h = ($('#phone-host').value || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (h) render(h); };
+    };
+    render(d.host || '');
+  };
+  btn.addEventListener('click', async () => {
+    err.textContent = '';
+    btn.disabled = true;
+    try { mostra(await api('/api/telefono/link', { method: 'POST', body: {} })); }
+    catch (e) { err.textContent = e.message; }
+    finally { btn.disabled = false; }
+  });
+})();
+
 // ----- Webhook -----
 let whSecret = '';
 async function loadWebhook() {
