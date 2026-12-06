@@ -1,5 +1,9 @@
 ## Come aggiornare
-Premi **Aggiorna ora** in IDEAX, oppure scarica **ideax-setup-1.27.59.exe**.
+Premi **Aggiorna ora** in IDEAX, oppure scarica **ideax-setup-1.27.66.exe**.
+
+## Le app che giudicano da sé le immagini
+- Un'app collegata (es. JARVIS, direttore creativo) può chiedere `verifica: false`: IDEAX salta il controllo visivo del brief e consegna prima. Il controllo tecnico resta sempre.
+- Con `restituisci_bocciate: true` il controllo gira, ma un'immagine fuori brief torna col verdetto invece di essere scartata. Bill ha sempre il controllo completo.
 
 ## Composizione di immagini a livelli
 - La nuova API POST /v1/immagini/componi sovrappone fino a otto soggetti trasparenti a uno sfondo, con riquadri relativi alla scena. Riceve brief, background e layers, con image, x, y, width, height per ciascun livello. Salva il PNG dopo i controlli tecnico e visivo.
