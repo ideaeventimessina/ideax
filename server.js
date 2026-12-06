@@ -25,7 +25,7 @@ import * as catena from './lib/catena.js';
 import * as personaggio from './lib/personaggio.js';
 import * as trascrizione from './lib/transcribe.js';
 import * as visione from './lib/vision.js';
-import { schemaImmagine, domandaImmagine, verificaVerdetto, promptCorretto, escludeSenzaRichiesta } from './lib/qualita-immagine.js';
+import { schemaImmagine, domandaImmagine, verificaVerdetto, promptCorretto, escludeSenzaRichiesta, modoVerifica, verdettoAllegato } from './lib/qualita-immagine.js';
 import * as personaggi from './lib/personaggi.js';
 import * as webdemo from './lib/webdemo.js';
 import * as operatore from './lib/operatore.js';
@@ -547,6 +547,8 @@ async function processJob(job) {
     if (job.params) delete job.params.prompt_style;
     const fastVideo = ['true', '1', 'si', 'sì'].includes(String(job.params.veloce).toLowerCase());
     const bill = /^bill(?:pro)?$/i.test(job.metadata?.sistema || '');
+    // verifica: false / restituisci_bocciate: true — chi chiama giudica da sé (vedi lib/qualita-immagine.js)
+    const modo = modoVerifica(job.params, { bill });
     const d = await route(job.prompt, job.attachments, {
       forceModelId: job.forceModelId, forceTask: job.forceTask, forceStyle, literalPrompt: job.literalPrompt,
       fastVideo, preservePrompt: job.preservePrompt, bill,
@@ -602,8 +604,10 @@ async function processJob(job) {
     }
     job.status = 'running';
     if (d.task === 'image_generate') {
-      const visualModel = visione.visionModel();
+      const visualModel = modo === 'tecnica' ? null : visione.visionModel();
       if (!visualModel && bill) throw new Error('Il controllo visivo di Bill richiede un cervello VL.');
+      // In modo "annota" i verdetti si raccolgono in ordine (le immagini si salvano una dopo l'altra)
+      const verdetti = [];
       const controllo = async image => {
         job.progress = { phase: visualModel ? 'Verifica tecnica e visiva' : 'Verifica tecnica' };
         await checkGeneratedImage(image);
@@ -611,9 +615,11 @@ async function processJob(job) {
         if (!visualModel) return;
         const esito = await visione.look([image], domandaImmagine(job.prompt.slice(0, 4000)),
           { schema: schemaImmagine, maxTokens: 768, temperature: 0 });
-        verificaVerdetto(esito);
+        if (modo === 'annota') verdetti.push(verdettoAllegato(esito));
+        else verificaVerdetto(esito);
       };
       try {
+        verdetti.length = 0;
         job.results = await runModel(d.model, d.task, job, log, { validate: controllo });
       } catch (error) {
         if (job.cancelled || (!error.fuoriBrief && !error.message.startsWith('Controllo immagine:'))) throw error;
@@ -651,10 +657,20 @@ async function processJob(job) {
         delete params.negative_prompt;
         if (params.seed != null && Number.isFinite(Number(params.seed))) params.seed = (Number(params.seed) + 1) % 2 ** 32;
         job.progress = { phase: 'Rigenero l’immagine' };
+        verdetti.length = 0;
         job.results = await runModel(modello, d.task, job, log, { validate: controllo });
       }
-      if (!visualModel) job.reason += ' Controllo tecnico superato. Verifica del brief non disponibile senza un cervello VL.';
-      log(visualModel ? 'Controllo tecnico e del brief superati.' : 'Controllo tecnico superato. Verifica del brief non disponibile.');
+      if (modo === 'annota') {
+        job.results = job.results.map((r, i) => verdetti[i] ? { ...r, controllo: verdetti[i] } : r);
+        const bocciate = verdetti.filter(v => !v.coerente).length;
+        log(bocciate ? `Controllo tecnico superato. ${bocciate} immagine/i fuori brief restituite col verdetto, come chiesto.` : 'Controllo tecnico e del brief superati.');
+      } else if (modo === 'tecnica') {
+        job.reason = `${job.reason || ''} Controllo tecnico superato. Verifica del brief saltata: la fa chi ha chiesto.`.trim();
+        log('Controllo tecnico superato. Verifica del brief saltata, come chiesto.');
+      } else {
+        if (!visualModel) job.reason += ' Controllo tecnico superato. Verifica del brief non disponibile senza un cervello VL.';
+        log(visualModel ? 'Controllo tecnico e del brief superati.' : 'Controllo tecnico superato. Verifica del brief non disponibile.');
+      }
     } else job.results = await runModel(d.model, d.task, job, log);
     if (job.still) job.results = [...job.results, job.still];
     job.status = 'done';

@@ -75,6 +75,19 @@ GitHub (`github_scrivi_file`, `github_crea_ramo`, `github_crea_issue`, `github_c
 anche se in ideax "Permetti modifiche" è acceso. Jarvis lo manda sempre. Senza il campo vale l'impostazione
 di ideax, come per la chat locale.
 
+**Chi giudica le immagini.** Ogni `genera` di immagini passa da due controlli: quello **tecnico** (immagine
+nera, rotta, rumore) e quello **visivo** del cervello VL, che confronta l'immagine col brief, la **scarta** se
+manca qualcosa e rigenera una volta. Costa ~20 s–2,5 min a immagine. Un'app che giudica da sé (Jarvis, il
+direttore creativo) può cambiarlo nei `params` (valgono anche in `POST /v1/generate`):
+
+| campo in `params` | effetto |
+|---|---|
+| `verifica: false` | niente controllo visivo; resta quello tecnico. Il `reason` del lavoro lo dice |
+| `restituisci_bocciate: true` | il controllo visivo gira, ma l'immagine fuori brief **torna** invece di essere scartata, con `controllo: { coerente, motivo, dettaglio }` nel suo risultato (anche quelle promosse hanno `controllo`). Niente rigenerazione automatica |
+
+Se ci sono tutti e due vince `verifica: false`. Le due chiavi non arrivano al motore. **Bill** ha sempre il
+controllo completo, qualunque cosa chieda. Un ideax più vecchio del 06/12/2026 le ignora.
+
 Le decorazioni: il modello di immagini (Flux, se c'è) disegna una sagoma nera su bianco, il worker la
 vettorizza con vtracer in millimetri. Per il taglio toglie le parti più sottili di 3 mm e chiude i varchi
 sotto i 2 mm; per l'incisione tiene i dettagli. Le stesse funzioni sono anche nell'API locale:
